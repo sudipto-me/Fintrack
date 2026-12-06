@@ -9,7 +9,7 @@ import (
 )
 
 type Store struct {
-	mu           sync.Mutex
+	mu           sync.RWMutex
 	transactions map[string]Transaction
 }
 
@@ -39,8 +39,7 @@ func (s *Store) Create(req TransactionRequest) Transaction {
 }
 
 func (s *Store) GetAll() []Transaction {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
 
 	// make a empty list
 	transactions := make([]Transaction, 0, len(s.transactions))
@@ -49,6 +48,8 @@ func (s *Store) GetAll() []Transaction {
 	for _, transaction := range s.transactions {
 		transactions = append(transactions, transaction)
 	}
+
+	defer s.mu.RUnlock()
 
 	sort.Slice(transactions, func(i, j int) bool {
 		a := transactions[i]
@@ -65,8 +66,8 @@ func (s *Store) GetAll() []Transaction {
 }
 
 func (s *Store) GetByID(id string) (Transaction, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 
 	transaction, found := s.transactions[id]
 	return transaction, found
