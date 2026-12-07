@@ -61,24 +61,50 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 	//log.Printf("Transaction type income:", TransactionType)
 
 	if req.Type == Transfer {
-		httpjson.SendJSON(w, http.StatusBadRequest, errorResponse{
-			Error: "Only income and expense will be taken for now",
-		})
-		return
-	}
-
-	// validate the accounts
-	if req.Type == Income {
-		destinationAccount, found := h.accountStore.GetByID(req.DestinationAccountID)
-
-		if !found {
+		sourceAcccountError := checkTransactionAccountStatus(h, req.SourceAccountID)
+		if sourceAcccountError == ErrAccountNotFound {
 			httpjson.SendJSON(w, http.StatusNotFound, errorResponse{
-				Error: "Destination account is not exist in the system",
+				Error: "Source account is not exists in the system",
 			})
 			return
 		}
 
-		if destinationAccount.IsArchived {
+		if sourceAcccountError == ErrAccountArchived {
+			httpjson.SendJSON(w, http.StatusConflict, errorResponse{
+				Error: "Source account is archived",
+			})
+			return
+		}
+
+		destinationAccountError := checkTransactionAccountStatus(h, req.DestinationAccountID)
+
+		if destinationAccountError == ErrAccountNotFound {
+			httpjson.SendJSON(w, http.StatusNotFound, errorResponse{
+				Error: "Destination account is not exists in the system",
+			})
+			return
+		}
+
+		if destinationAccountError == ErrAccountArchived {
+			httpjson.SendJSON(w, http.StatusConflict, errorResponse{
+				Error: "Destination account is archived",
+			})
+			return
+		}
+	}
+
+	// validate the accounts
+	if req.Type == Income {
+		destinationAccountError := checkTransactionAccountStatus(h, req.DestinationAccountID)
+
+		if destinationAccountError == ErrAccountNotFound {
+			httpjson.SendJSON(w, http.StatusNotFound, errorResponse{
+				Error: "Destination account is not exists in the system",
+			})
+			return
+		}
+
+		if destinationAccountError == ErrAccountArchived {
 			httpjson.SendJSON(w, http.StatusConflict, errorResponse{
 				Error: "Destination account is archived",
 			})
@@ -88,21 +114,21 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Type == Expense {
-		sourceAccount, found := h.accountStore.GetByID(req.SourceAccountID)
-
-		if !found {
+		sourceAcccountError := checkTransactionAccountStatus(h, req.SourceAccountID)
+		if sourceAcccountError == ErrAccountNotFound {
 			httpjson.SendJSON(w, http.StatusNotFound, errorResponse{
-				Error: "Source account is not exist in the system",
+				Error: "Source account is not exists in the system",
 			})
 			return
 		}
 
-		if sourceAccount.IsArchived {
+		if sourceAcccountError == ErrAccountArchived {
 			httpjson.SendJSON(w, http.StatusConflict, errorResponse{
 				Error: "Source account is archived",
 			})
 			return
 		}
+
 	}
 
 	transaction := h.transactionStore.Create(req)
@@ -138,4 +164,19 @@ func (h *Handler) GetTransactionByID(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpjson.SendJSON(w, http.StatusOK, transaction)
+}
+
+func checkTransactionAccountStatus(h *Handler, accountID string) error {
+	account, found := h.accountStore.GetByID(accountID)
+
+	if !found {
+		return ErrAccountNotFound
+	}
+
+	if account.IsArchived {
+		return ErrAccountArchived
+	}
+
+	return nil
+
 }
