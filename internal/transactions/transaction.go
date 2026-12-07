@@ -41,6 +41,11 @@ var supportedTransactionTypes = map[TransactionType]bool{
 	Transfer: true,
 }
 
+var (
+	ErrAccountNotFound = errors.New("account not found")
+	ErrAccountArchived = errors.New("account is archived")
+)
+
 func (req TransactionRequest) ValidateTransaction() error {
 
 	if req.Type == "" {

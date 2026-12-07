@@ -49,7 +49,7 @@ func (s *Store) GetAll() []Transaction {
 		transactions = append(transactions, transaction)
 	}
 
-	defer s.mu.RUnlock()
+	s.mu.RUnlock()
 
 	sort.Slice(transactions, func(i, j int) bool {
 		a := transactions[i]
