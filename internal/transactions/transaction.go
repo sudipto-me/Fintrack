@@ -35,6 +35,13 @@ type TransactionRequest struct {
 	Description          string          `json:"description"`
 }
 
+type AccountBalanceResponse struct {
+	AccountID      string `json:"account_id"`
+	Currency       string `json:"currency"`
+	OpeningBalance int64  `json:"opening_balance"`
+	CurrentBalance int64  `json:"current_balance"`
+}
+
 var supportedTransactionTypes = map[TransactionType]bool{
 	Income:   true,
 	Expense:  true,
@@ -42,8 +49,9 @@ var supportedTransactionTypes = map[TransactionType]bool{
 }
 
 var (
-	ErrAccountNotFound = errors.New("account not found")
-	ErrAccountArchived = errors.New("account is archived")
+	ErrAccountNotFound  = errors.New("account not found")
+	ErrAccountArchived  = errors.New("account is archived")
+	ErrInsufficientFund = errors.New("insufficient fund")
 )
 
 func (req TransactionRequest) ValidateTransaction() error {

@@ -2,6 +2,7 @@ package transaction
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
@@ -58,10 +59,11 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var openingBalance int64
 	//log.Printf("Transaction type income:", TransactionType)
 
 	if req.Type == Transfer {
-		sourceAcccountError := checkTransactionAccountStatus(h, req.SourceAccountID)
+		sourceAccount, sourceAcccountError := checkTransactionAccountStatus(h, req.SourceAccountID)
 		if sourceAcccountError == ErrAccountNotFound {
 			httpjson.SendJSON(w, http.StatusNotFound, errorResponse{
 				Error: "Source account is not exists in the system",
@@ -76,7 +78,7 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		destinationAccountError := checkTransactionAccountStatus(h, req.DestinationAccountID)
+		_, destinationAccountError := checkTransactionAccountStatus(h, req.DestinationAccountID)
 
 		if destinationAccountError == ErrAccountNotFound {
 			httpjson.SendJSON(w, http.StatusNotFound, errorResponse{
@@ -91,11 +93,13 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+
+		openingBalance = sourceAccount.OpeningBalance
 	}
 
 	// validate the accounts
 	if req.Type == Income {
-		destinationAccountError := checkTransactionAccountStatus(h, req.DestinationAccountID)
+		_, destinationAccountError := checkTransactionAccountStatus(h, req.DestinationAccountID)
 
 		if destinationAccountError == ErrAccountNotFound {
 			httpjson.SendJSON(w, http.StatusNotFound, errorResponse{
@@ -114,7 +118,7 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Type == Expense {
-		sourceAcccountError := checkTransactionAccountStatus(h, req.SourceAccountID)
+		sourceAccount, sourceAcccountError := checkTransactionAccountStatus(h, req.SourceAccountID)
 		if sourceAcccountError == ErrAccountNotFound {
 			httpjson.SendJSON(w, http.StatusNotFound, errorResponse{
 				Error: "Source account is not exists in the system",
@@ -129,9 +133,26 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		openingBalance = sourceAccount.OpeningBalance
+
 	}
 
-	transaction := h.transactionStore.Create(req)
+	transaction, transactionErr := h.transactionStore.Create(req, openingBalance)
+
+	if transactionErr != nil {
+
+		if errors.Is(transactionErr, ErrInsufficientFund) {
+			httpjson.SendJSON(w, http.StatusConflict, errorResponse{
+				Error: "Transaction failed:" + transactionErr.Error(),
+			})
+			return
+		}
+		httpjson.SendJSON(w, http.StatusInternalServerError, errorResponse{
+			Error: "Transaction failed:" + transactionErr.Error(),
+		})
+		return
+
+	}
 
 	httpjson.SendJSON(w, http.StatusCreated, transaction)
 }
@@ -166,17 +187,65 @@ func (h *Handler) GetTransactionByID(w http.ResponseWriter, r *http.Request) {
 	httpjson.SendJSON(w, http.StatusOK, transaction)
 }
 
-func checkTransactionAccountStatus(h *Handler, accountID string) error {
+func (h *Handler) GetAccountBalance(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	_, err := uuid.Parse(id)
+
+	if err != nil {
+		httpjson.SendJSON(w, http.StatusBadRequest, errorResponse{
+			Error: "malformed uuid for the account balance has been provided",
+		})
+		return
+	}
+
+	account, found := h.accountStore.GetByID(id)
+	if !found {
+		httpjson.SendJSON(w, http.StatusNotFound, errorResponse{
+			Error: "Requested account is not exists in the system",
+		})
+		return
+	}
+
+	impact, err := h.transactionStore.CalculateAccountImpact(id)
+
+	if err != nil {
+		httpjson.SendJSON(w, http.StatusInternalServerError, errorResponse{
+			Error: "Error occured while getting the current balance:" + err.Error(),
+		})
+		return
+	}
+
+	totalBalance, totalBalanceError := h.transactionStore.addSafety(account.OpeningBalance, impact)
+
+	if totalBalanceError != nil {
+		httpjson.SendJSON(w, http.StatusInternalServerError, errorResponse{
+			Error: "Error occured while calculating total balance:" + totalBalanceError.Error(),
+		})
+		return
+	}
+
+	AccountBalanceResponse := AccountBalanceResponse{
+		AccountID:      account.ID,
+		Currency:       account.Currency,
+		OpeningBalance: account.OpeningBalance,
+		CurrentBalance: totalBalance,
+	}
+
+	httpjson.SendJSON(w, http.StatusOK, AccountBalanceResponse)
+
+}
+func checkTransactionAccountStatus(h *Handler, accountID string) (account.Account, error) {
 	account, found := h.accountStore.GetByID(accountID)
 
 	if !found {
-		return ErrAccountNotFound
+		return account, ErrAccountNotFound
 	}
 
 	if account.IsArchived {
-		return ErrAccountArchived
+		return account, ErrAccountArchived
 	}
 
-	return nil
+	return account, nil
 
 }

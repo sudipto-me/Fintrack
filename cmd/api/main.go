@@ -69,6 +69,8 @@ func main() {
 	router.HandleFunc("GET /api/v1/transactions", transactionHandler.GetTransactionList)
 	router.HandleFunc("GET /api/v1/transactions/{id}", transactionHandler.GetTransactionByID)
 
+	router.HandleFunc("GET /api/v1/accounts/{id}/balance", transactionHandler.GetAccountBalance)
+
 	// this is a server
 	server := &http.Server{
 		Addr:    port,
