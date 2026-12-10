@@ -2,6 +2,7 @@ package transaction
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
@@ -136,13 +137,21 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 
 	}
 
-	transaction, err := h.transactionStore.Create(req, openingBalance)
+	transaction, transactionErr := h.transactionStore.Create(req, openingBalance)
 
-	if err != nil {
-		httpjson.SendJSON(w, http.StatusConflict, errorResponse{
-			Error: "Transaction failed:" + err.Error(),
+	if transactionErr != nil {
+
+		if errors.Is(transactionErr, ErrInsufficientFund) {
+			httpjson.SendJSON(w, http.StatusConflict, errorResponse{
+				Error: "Transaction failed:" + transactionErr.Error(),
+			})
+			return
+		}
+		httpjson.SendJSON(w, http.StatusInternalServerError, errorResponse{
+			Error: "Transaction failed:" + transactionErr.Error(),
 		})
 		return
+
 	}
 
 	httpjson.SendJSON(w, http.StatusCreated, transaction)
